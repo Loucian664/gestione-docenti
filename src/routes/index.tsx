@@ -506,7 +506,7 @@ function OggiPage() {
                       setEditing(a);
                       setAbsenceOpen(true);
                     }}
-                    className="flex min-w-0 flex-1 items-center justify-between gap-3 rounded-lg py-3 pl-4 text-left transition-colors duration-150 hover:bg-muted/50"
+                    className="flex min-w-0 flex-1 items-center justify-between gap-3 rounded-lg py-3 pl-4 text-left"
                   >
                     <div className="min-w-0">
                       <p className="font-medium">{t ? teacherName(t) : a.teacherId}</p>
