@@ -110,6 +110,7 @@ export type AbsenceReason =
   | "assemblea_sindacale"
   | "visita"
   | "permesso_breve"
+  | "uscita_didattica"
   | "altro";
 
 export type Absence = {
@@ -121,6 +122,11 @@ export type Absence = {
   notes: string;
   allDay: boolean;
   periodIds: string[];
+  /**
+   * Solo per «Uscita didattica»: le classi che il docente accompagna. In quelle ore le classi non sono a scuola:
+   * le loro lezioni non si coprono e chi le avrebbe tenute è libero per le sostituzioni.
+   */
+  classIds?: string[];
 };
 
 export type SubstitutionType =
@@ -241,8 +247,12 @@ export const ABSENCE_REASONS: { value: AbsenceReason; label: string }[] = [
   { value: "assemblea_sindacale", label: "Assemblea sindacale" },
   { value: "visita", label: "Visita medica" },
   { value: "permesso_breve", label: "Permesso breve (ore)" },
+  { value: "uscita_didattica", label: "Uscita didattica" },
   { value: "altro", label: "Altro" },
 ];
+
+/** I motivi che il report conta come assenze: l'uscita didattica no, il docente è in servizio. */
+export const REPORT_REASONS = ABSENCE_REASONS.filter((r) => r.value !== "uscita_didattica");
 
 export const SUBSTITUTION_TYPES: { value: SubstitutionType; label: string; short: string; hint: string }[] = [
   { value: "disposizione", label: "Ora a disposizione", short: "DISP", hint: "Ora di servizio senza classe" },

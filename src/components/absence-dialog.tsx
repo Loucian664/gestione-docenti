@@ -44,6 +44,8 @@ export function AbsenceDialog({
   const periods = visiblePeriods(settings).filter((p) => !isMensaPeriod(p));
   const oggi = useAppStore((s) => s.selectedDate);
   const selectedDate = date ?? oggi;
+  const classes = useAppStore((s) => s.classes);
+  const sortedClasses = useMemo(() => [...classes].sort((a, b) => a.name.localeCompare(b.name, "it")), [classes]);
   const addAbsence = useAppStore((s) => s.addAbsence);
   const updateAbsence = useAppStore((s) => s.updateAbsence);
 
@@ -54,6 +56,7 @@ export function AbsenceDialog({
   const [allDay, setAllDay] = useState(initial?.allDay ?? true);
   const [periodIds, setPeriodIds] = useState<string[]>(initial?.periodIds ?? []);
   const [notes, setNotes] = useState(initial?.notes ?? "");
+  const [classIds, setClassIds] = useState<string[]>(initial?.classIds ?? []);
 
   // a ogni apertura il modulo riparte pulito, o dall'assenza da modificare: niente dati dell'assenza di prima
   useEffect(() => {
@@ -65,6 +68,7 @@ export function AbsenceDialog({
     setAllDay(initial?.allDay ?? true);
     setPeriodIds(initial?.periodIds ?? []);
     setNotes(initial?.notes ?? "");
+    setClassIds(initial?.classIds ?? []);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, initial]);
 
@@ -96,9 +100,17 @@ export function AbsenceDialog({
   // senza «Giornata intera» serve almeno un'ora: un'assenza senza ore non si copre in Oggi, ma il report la conterebbe
   const noHours = !allDay && periodIds.length === 0;
 
+  function toggleClass(id: string) {
+    setClassIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  }
+
+  // un'uscita didattica senza classi non toglierebbe nessuna lezione da coprire
+  const outing = reason === "uscita_didattica";
+  const noClasses = outing && classIds.length === 0;
+
   function submit(e: FormEvent) {
     e.preventDefault();
-    if (!teacherId || noHours) return;
+    if (!teacherId || noHours || noClasses) return;
     const payload = {
       teacherId,
       dateFrom,
@@ -107,13 +119,16 @@ export function AbsenceDialog({
       notes,
       allDay,
       periodIds: allDay ? [] : periodIds,
+      classIds: outing ? classIds.filter((id) => classes.some((c) => c.id === id)) : undefined,
     };
     if (initial) {
       updateAbsence(initial.id, payload);
-      toast.success("Assenza aggiornata");
+      toast.success(outing ? "Uscita didattica aggiornata" : "Assenza aggiornata");
     } else {
       addAbsence(payload);
-      toast.success("Assenza registrata. Assegna ora le sostituzioni.");
+      toast.success(
+        outing ? "Uscita didattica registrata. Copri ora le altre ore del docente." : "Assenza registrata. Assegna ora le sostituzioni.",
+      );
     }
     onOpenChange(false);
   }
@@ -129,7 +144,7 @@ export function AbsenceDialog({
         </DialogHeader>
         <form onSubmit={submit} className="flex min-w-0 flex-col gap-3">
           <div className="flex min-w-0 flex-col gap-1.5">
-            <Label htmlFor="teacher">Docente</Label>
+            <Label htmlFor="teacher">{outing ? "Docente accompagnatore" : "Docente"}</Label>
             <NativeSelect id="teacher" value={teacherId} onChange={(e) => setTeacherId(e.target.value)} required>
               <option value="" disabled>
                 Scegli il docente…
@@ -174,6 +189,39 @@ export function AbsenceDialog({
               ))}
             </NativeSelect>
           </div>
+          {outing && (
+            <div>
+              <Label>Classi in uscita</Label>
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {sortedClasses.map((c) => {
+                  const on = classIds.includes(c.id);
+                  return (
+                    <button
+                      key={c.id}
+                      type="button"
+                      aria-pressed={on}
+                      onClick={() => toggleClass(c.id)}
+                      className={
+                        on
+                          ? "h-9 rounded-md bg-primary px-3 text-[13px] text-primary-foreground"
+                          : "h-9 rounded-md bg-secondary px-3 text-[13px]"
+                      }
+                    >
+                      {c.name}
+                    </button>
+                  );
+                })}
+              </div>
+              {noClasses ? (
+                <p className="mt-1.5 text-[12px] text-warning">Scegli le classi che il docente accompagna.</p>
+              ) : (
+                <p className="mt-1.5 text-[12px] text-muted-foreground">
+                  Le lezioni di queste classi non vanno coperte; le altre ore del docente sì. Chi avrebbe avuto lezione
+                  nelle classi in uscita viene proposto per primo.
+                </p>
+              )}
+            </div>
+          )}
           <label className="flex min-h-10 items-center gap-2 text-sm">
             <input
               type="checkbox"
@@ -244,7 +292,7 @@ export function AbsenceDialog({
             <Label htmlFor="notes">Note</Label>
             <Textarea id="notes" value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} />
           </div>
-          <DialogActions className="mt-2" primary={<Button type="submit" disabled={noHours}>{initial ? "Salva" : "Registra"}</Button>}>
+          <DialogActions className="mt-2" primary={<Button type="submit" disabled={noHours || noClasses}>{initial ? "Salva" : "Registra"}</Button>}>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               Annulla
             </Button>

@@ -29,6 +29,7 @@ import {
 import { useAppStore, snapshot } from "@/lib/store";
 import { officialData } from "@/lib/saved-timetables";
 import {
+  absenceReasonText,
   autoAssignPlan,
   classShifts,
   coverageNeeds,
@@ -47,7 +48,7 @@ import { copyText, shareOrSaveFile, shareJpeg, toastSave, openPdfTab } from "@/l
 import { textToPdf } from "@/lib/pdf";
 import { bachecaJpeg } from "@/lib/sheet-image";
 import { formatDayMonth, formatMedium, isWeekend, shiftSchoolDay, weekDaysIso, toSchoolDay, todayIso } from "@/lib/dates";
-import { ABSENCE_REASONS, DAY_SHORT, SUBSTITUTION_TYPES } from "@/lib/types";
+import { DAY_SHORT, SUBSTITUTION_TYPES } from "@/lib/types";
 import { toast } from "sonner";
 import { cn, countOf } from "@/lib/utils";
 
@@ -481,7 +482,7 @@ function OggiPage() {
           <ul className="flex flex-col gap-2">
             {absences.map((a) => {
               const t = findAnyTeacher(data, a.teacherId);
-              const reason = ABSENCE_REASONS.find((r) => r.value === a.reason)?.label;
+              const reason = absenceReasonText(data, a);
               return (
                 <li key={a.id} className="paper-panel flex items-center justify-between gap-3 rounded-lg px-4 py-3">
                   <div className="min-w-0">
@@ -564,7 +565,9 @@ function OggiPage() {
                       </div>
                       <p className="mt-1 text-[13px] text-muted-foreground">{n.slot.subject}</p>
                       <p className="mt-3 text-sm">
-                        <span className="text-muted-foreground">Assente </span>
+                        <span className="text-muted-foreground">
+                          {n.absence.reason === "uscita_didattica" ? "In uscita " : "Assente "}
+                        </span>
                         {absent ? teacherShort(absent, allTeachers(data)) : "—"}
                       </p>
                       {shift ? (
