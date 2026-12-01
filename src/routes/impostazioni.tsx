@@ -6,6 +6,7 @@ import { SaveSlots } from "@/components/save-slots";
 import { Button } from "@/components/ui/button";
 import { DialogActions } from "@/components/dialog-actions";
 import { Input } from "@/components/ui/input";
+import { NativeSelect } from "@/components/ui/native-select";
 import { Label } from "@/components/ui/label";
 import { SubjectPicker } from "@/components/subject-picker";
 import { groupSubjectChoices } from "@/lib/coverage";
@@ -22,7 +23,14 @@ import { longRunImportNote } from "@/lib/calcolo-lungo";
 import { shareOrSave, toastSave } from "@/lib/share-file";
 import type { DayOfWeek, PersistedData, Teacher } from "@/lib/types";
 import { ensureTpPeriods } from "@/lib/periods";
-import { dateOnLaunch, nextSchoolYear, todayIso } from "@/lib/dates";
+import {
+  canonicalSchoolYear,
+  dateOnLaunch,
+  newSchoolYearOptions,
+  nextSchoolYear,
+  schoolYearOptions,
+  todayIso,
+} from "@/lib/dates";
 import { archivedYearLabels } from "@/lib/school-years";
 import { activeSlotOf } from "@/lib/saved-timetables";
 import { isLockedLesson } from "@/lib/locks";
@@ -64,7 +72,8 @@ function ImpostazioniPage() {
   const [removingYear, setRemovingYear] = useState<string | null>(null);
   const archived = store.archivedYears ?? [];
   const yearLabels = archivedYearLabels(archived);
-  const sameYear = (newYear ?? "").trim() === store.settings.schoolYear.trim();
+  // l’anno si sceglie da un elenco; un testo scritto a mano (backup vecchi) resta finché non se ne sceglie uno
+  const savedYear = canonicalSchoolYear(store.settings.schoolYear);
 
   const inUse = activeSlotOf(store);
   const inUseName =
@@ -219,10 +228,21 @@ function ImpostazioniPage() {
             <Input value={store.settings.plesso} onChange={(e) => store.updateSettings({ plesso: e.target.value })} />
           </Field>
           <Field label="Anno scolastico">
-            <Input
-              value={store.settings.schoolYear}
+            <NativeSelect
+              value={savedYear ?? ""}
               onChange={(e) => store.updateSettings({ schoolYear: e.target.value })}
-            />
+            >
+              {!savedYear && (
+                <option value="" disabled>
+                  {store.settings.schoolYear.trim() ? `${store.settings.schoolYear.trim()}: scegli l’anno` : "Scegli l’anno"}
+                </option>
+              )}
+              {schoolYearOptions(store.settings.schoolYear).map((y) => (
+                <option key={y} value={y}>
+                  {y}
+                </option>
+              ))}
+            </NativeSelect>
           </Field>
           <Field label="Responsabile di plesso">
             <Input
@@ -433,7 +453,7 @@ function ImpostazioniPage() {
           <Button
             variant="outline"
             className="min-h-11"
-            onClick={() => setNewYear(nextSchoolYear(store.settings.schoolYear))}
+            onClick={() => setNewYear(nextSchoolYear(savedYear ?? ""))}
           >
             Inizia il nuovo anno
           </Button>
@@ -657,9 +677,14 @@ function ImpostazioniPage() {
               chi non torna e aggiungi chi arriva: gli anni in archivio non cambiano.
             </p>
             <Field label="Nuovo anno scolastico">
-              <Input value={newYear ?? ""} onChange={(e) => setNewYear(e.target.value)} />
+              <NativeSelect value={newYear ?? ""} onChange={(e) => setNewYear(e.target.value)}>
+                {newSchoolYearOptions(store.settings.schoolYear).map((y) => (
+                  <option key={y} value={y}>
+                    {y}
+                  </option>
+                ))}
+              </NativeSelect>
             </Field>
-            {sameYear && <p className="text-[12px] text-destructive">Scrivi un anno diverso da quello in corso.</p>}
             <p className="text-[12px] text-muted-foreground">
               Non si può annullare: per conservare l’orario dell’anno finito, prima esporta il backup.
             </p>
@@ -669,7 +694,7 @@ function ImpostazioniPage() {
             primary={
               <Button
                 variant="destructive"
-                disabled={sameYear || !(newYear ?? "").trim()}
+                disabled={!(newYear ?? "").trim()}
                 onClick={() => {
                   store.startNewSchoolYear(newYear ?? "");
                   setNewYear(null);
