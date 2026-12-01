@@ -157,7 +157,7 @@ function ImpostazioniPage() {
 
   function exportBackup() {
     void shareOrSave(
-      `gestione-docenti-backup-${todayIso()}.json`,
+      `backup-${todayIso()}.json`,
       backupJson(snapshot(store)),
       "application/json",
     ).then((outcome) => toastSave(outcome, "backup"));
