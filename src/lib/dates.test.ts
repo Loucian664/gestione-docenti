@@ -4,6 +4,7 @@ import {
   canonicalSchoolYear,
   dateOnLaunch,
   dateOnResume,
+  orderedRange,
   formatDayName,
   formatItDate,
   formatItFileDate,
@@ -27,6 +28,9 @@ describe("home date", () => {
     assert.equal(dateOnResume("2026-09-16", "2026-09-17"), "2026-09-17");
     assert.equal(dateOnResume("2026-09-17", "2026-09-17"), "2026-09-17");
     assert.equal(dateOnResume("2026-09-18", "2026-09-17"), "2026-09-18");
+    // nello stesso giorno un giorno passato è stato scelto apposta: resta
+    assert.equal(dateOnResume("2026-09-10", "2026-09-17", "2026-09-17"), "2026-09-10");
+    assert.equal(dateOnResume("2026-09-16", "2026-09-17", "2026-09-16"), "2026-09-17");
   });
 });
 
@@ -112,5 +116,14 @@ describe("anno scolastico da scegliere", () => {
     assert.deepEqual(newSchoolYearOptions("2026/2027", "2027-07-10"), ["2027/2028", "2028/2029"]);
     assert.deepEqual(newSchoolYearOptions("2030/2031", "2026-12-01"), ["2031/2032"]);
     assert.ok(newSchoolYearOptions("boh", "2026-12-01").includes(nextSchoolYear("", "2026-12-01")));
+  });
+});
+
+describe("orderedRange", () => {
+  it("mette in ordine le due date; senza una delle due non c'è un periodo", () => {
+    assert.deepEqual(orderedRange("2026-12-01", "2026-12-31"), { from: "2026-12-01", to: "2026-12-31" });
+    assert.deepEqual(orderedRange("2026-12-31", "2026-12-01"), { from: "2026-12-01", to: "2026-12-31" });
+    assert.equal(orderedRange("", "2026-12-31"), null);
+    assert.equal(orderedRange("2026-12-01", ""), null);
   });
 });

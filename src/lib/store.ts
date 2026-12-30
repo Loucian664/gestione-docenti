@@ -17,7 +17,7 @@ import { uid } from "./utils";
 import { isTimetableTeacher, applyTeacherCattedre } from "./build-timetable";
 import { isTpPeriodId } from "./periods";
 import { OFFICIAL_NAME, activeSlotOf, slotPart, timetableKey, withPart, type TimetablePart } from "./saved-timetables";
-import { todayIso } from "./dates";
+import { dateOnResume, todayIso } from "./dates";
 import { isTeacherAbsent } from "./coverage";
 import { replaceTeacher } from "./replace-teacher";
 import { startNewSchoolYear } from "./school-years";
@@ -26,6 +26,7 @@ import {
   createDurableStorage,
   noteUserMutation,
   PERSIST_VERSION,
+  readNewerSave,
   withOrigin,
   writePersistSync,
 } from "./persist-storage";
@@ -49,6 +50,8 @@ function reinsert<T extends { id: string }>(list: T[], removed: { item: T; index
 type Actions = {
   snapToToday: () => void;
   resumeTodayIfStale: () => void;
+  /** Prende i dati salvati intanto da un'altra scheda dell'app, se sono più recenti di questi. */
+  syncFromOtherTab: () => void;
   setSelectedDate: (date: string) => void;
   updateSettings: (patch: Partial<Settings>) => void;
   addTeacher: (t: Omit<Teacher, "id">) => string;
@@ -180,6 +183,9 @@ function wholeData(data: PersistedData): PersistedData {
 
 const seed = buildSeed();
 
+/** L'ultimo giorno in cui l'app era in primo piano: solo quando cambia, un giorno passato lasciato aperto torna a oggi. */
+let lastDayOpen = "";
+
 export const useAppStore = create<AppStore>()(
   persist(
     (set, get) => {
@@ -195,11 +201,23 @@ export const useAppStore = create<AppStore>()(
 
         snapToToday: () => {
           const today = todayIso();
+          lastDayOpen = today;
           if (get().selectedDate !== today) set({ selectedDate: today });
         },
         resumeTodayIfStale: () => {
-          const today = todayIso();
-          if (get().selectedDate < today) set({ selectedDate: today });
+          const next = dateOnResume(get().selectedDate, todayIso(), lastDayOpen);
+          lastDayOpen = todayIso();
+          if (get().selectedDate !== next) set({ selectedDate: next });
+        },
+        syncFromOtherTab: () => {
+          const newer = readNewerSave(Number(get().savedAt) || 0);
+          if (!newer) return;
+          // i dati diventano quelli dell'altra scheda; il giorno aperto resta quello di questa
+          set({
+            ...wholeData(applyOrganicoFixes(newer)),
+            importedBackupName: newer.importedBackupName,
+            selectedDate: get().selectedDate,
+          });
         },
 
         setSelectedDate: (selectedDate) => save({ selectedDate }),
@@ -327,10 +345,17 @@ export const useAppStore = create<AppStore>()(
           const subs = get().substitutions;
           const absIndex = absences.findIndex((a) => a.id === id);
           const abs = absences[absIndex];
+          const rest = absences.filter((a) => a.id !== id);
+          const after = { ...snapshot(get()), absences: rest };
+          // restano le coperture delle ore in cui il docente è assente anche per un'altra assenza dello stesso giorno
           const linked = (s: Substitution) =>
-            Boolean(abs) && s.absentTeacherId === abs!.teacherId && s.date >= abs!.dateFrom && s.date <= abs!.dateTo;
+            Boolean(abs) &&
+            s.absentTeacherId === abs!.teacherId &&
+            s.date >= abs!.dateFrom &&
+            s.date <= abs!.dateTo &&
+            !isTeacherAbsent(after, s.absentTeacherId, s.date, s.periodId);
           save({
-            absences: absences.filter((a) => a.id !== id),
+            absences: rest,
             substitutions: abs ? subs.filter((s) => !linked(s)) : subs,
           });
           if (!abs) return null;

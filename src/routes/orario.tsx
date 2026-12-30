@@ -38,7 +38,7 @@ import {
   weekCellLines,
 } from "@/lib/sheet-image";
 import { toast } from "sonner";
-import { cn } from "@/lib/utils";
+import { cn, STICKY_COL } from "@/lib/utils";
 import { DialogActions } from "@/components/dialog-actions";
 import { ScrollGrid } from "@/components/scroll-grid";
 import { teacherCell } from "@/lib/teacher-palette";
@@ -48,10 +48,6 @@ import { gapsOf, gapsRanking, isTimetableTeacher } from "@/lib/build-timetable";
 import { ensureTpPeriods, isMensaPeriod, isRestrictedTpPeriod, visiblePeriods } from "@/lib/periods";
 
 type OrarioSearch = { docente?: string; slot?: number };
-
-/** Prima colonna ferma delle griglie: fondo pieno e ombra leggera quando la griglia è scorsa di lato. */
-const STICKY_COL =
-  "sticky left-0 z-10 bg-card group-data-[scrolled=true]:shadow-[6px_0_8px_-6px_rgba(0,0,0,0.28)]";
 
 export const Route = createFileRoute("/orario")({
   component: OrarioPage,
@@ -739,6 +735,16 @@ function CellEditor({
       teacherId,
       subject,
     });
+    // una lezione non è più né a disposizione né di progetto, come da Orario → Docente
+    const here = (a: { day: DayOfWeek; periodId: string }) => a.day === editing.day && a.periodId === editing.periodId;
+    const disp = picked?.dispSlots ?? [];
+    const away = picked?.awaySlots ?? [];
+    if (picked && (disp.some(here) || away.some((a) => a.progetto && here(a)))) {
+      store.updateTeacher(picked.id, {
+        dispSlots: disp.filter((a) => !here(a)),
+        awaySlots: away.filter((a) => !(a.progetto && here(a))),
+      });
+    }
     toast.success(occupants.length ? "Compresenza aggiunta" : "Cella aggiornata");
   }
 

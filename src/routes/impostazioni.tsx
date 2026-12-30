@@ -1,9 +1,10 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useMemo, useRef, useState, type ReactNode } from "react";
+import { useMemo, useRef, useState } from "react";
 import { PageHeader } from "@/components/layout";
 import { ThemePicker } from "@/components/theme-toggle";
 import { SaveSlots } from "@/components/save-slots";
 import { Button } from "@/components/ui/button";
+import { Field } from "@/components/field";
 import { DialogActions } from "@/components/dialog-actions";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
@@ -874,15 +875,6 @@ function GroupSubjectsField() {
       <p className="text-[12px] text-muted-foreground">
         Nelle assemblee sindacali, se restano solo queste materie, la classe può uscire prima o entrare dopo.
       </p>
-    </div>
-  );
-}
-
-function Field({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="flex min-w-0 flex-col gap-1.5">
-      <Label>{label}</Label>
-      {children}
     </div>
   );
 }

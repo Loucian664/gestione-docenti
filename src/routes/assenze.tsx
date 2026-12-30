@@ -17,6 +17,7 @@ import {
   formatMonthYear,
   monthRange,
   monthSchoolDays,
+  orderedRange,
   sameMonth,
   shiftMonth,
   todayIso,
@@ -62,6 +63,7 @@ function AssenzePage() {
   const initialRange = monthRange(data.selectedDate);
   const [from, setFrom] = useState(initialRange.from);
   const [to, setTo] = useState(initialRange.to);
+  const range = orderedRange(from, to);
 
   /** Elimina subito; per 8 secondi «Annulla» rimette l'assenza e le sue coperture com'erano. */
   function removeWithUndo(a: Absence) {
@@ -137,7 +139,7 @@ function AssenzePage() {
         }
       />
 
-      <div className="paper-panel mb-4 flex flex-col gap-3 rounded-xl p-4 sm:flex-row sm:flex-wrap sm:items-end">
+      <div className="paper-panel mb-4 grid grid-cols-2 gap-3 rounded-xl p-4 sm:flex sm:flex-row sm:flex-wrap sm:items-end">
         <div className="flex min-w-0 flex-col gap-1.5">
           <Label htmlFor="ass-from">Dal</Label>
           <Input id="ass-from" type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
@@ -148,8 +150,10 @@ function AssenzePage() {
         </div>
         <Button
           variant="outline"
+          disabled={!range}
           onClick={() => {
-            void shareOrSaveFile(absencesRangeXlsx(data, from, to)).then((outcome) =>
+            if (!range) return;
+            void shareOrSaveFile(absencesRangeXlsx(data, range.from, range.to)).then((outcome) =>
               toastSave(outcome, "excel"),
             );
           }}
@@ -159,13 +163,15 @@ function AssenzePage() {
         </Button>
         <Button
           variant="outline"
+          disabled={!range}
           onClick={() => {
+            if (!range) return;
             const tab = openPdfTab();
             void (async () => {
               try {
-                const text = absencesRangeText(data, from, to);
+                const text = absencesRangeText(data, range.from, range.to);
                 const blob = textToPdf(text);
-                toastSave(tab.show(`assenze-${formatItFileDate(from)}-${formatItFileDate(to)}.pdf`, blob), "pdf");
+                toastSave(tab.show(`assenze-${formatItFileDate(range.from)}-${formatItFileDate(range.to)}.pdf`, blob), "pdf");
               } catch {
                 tab.cancel();
                 toast.error("Non sono riuscito a creare il PDF.");
@@ -179,6 +185,7 @@ function AssenzePage() {
         {sintesi && (
           <Button
             variant="outline"
+            className="max-sm:col-span-2"
             onClick={() => {
               void copyText(sintesi).then((ok) => toastSave(ok ? "copied" : "failed", "copy"));
             }}
@@ -187,7 +194,7 @@ function AssenzePage() {
             Sintesi
           </Button>
         )}
-        <p className="text-[12px] text-muted-foreground sm:max-w-xs">
+        <p className="text-[12px] text-muted-foreground max-sm:col-span-2 sm:max-w-xs">
           Excel: una riga per ogni ora, con data, docente assente, materia, sostituto, tipo e stato della copertura.
           {sintesi
             ? " Sintesi: copia per il dirigente il riepilogo dell’assemblea sindacale del giorno toccato nel calendario (se non ne hai toccato nessuno, del giorno scelto in «Oggi»)."
@@ -216,7 +223,7 @@ function AssenzePage() {
             >
               <ChevronLeft />
             </Button>
-            <p className="font-display text-xl capitalize">{formatMonthYear(monthIso)}</p>
+            <p className="font-display text-xl first-letter:uppercase">{formatMonthYear(monthIso)}</p>
             <Button
               variant="outline"
               size="icon"

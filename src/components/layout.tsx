@@ -22,6 +22,7 @@ import {
   markHydrated,
   mergeSlices,
   parsePersist,
+  PERSIST_KEY,
   readMergedPersistSync,
   readPersistedIdb,
   requestPersistentStorage,
@@ -127,11 +128,20 @@ export function AppLayout({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!persistReady) return;
-    const onWake = () => useAppStore.getState().resumeTodayIfStale();
+    // l'app può essere aperta in più schede o finestre: quello che si salva in una arriva subito nelle altre
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === PERSIST_KEY) useAppStore.getState().syncFromOtherTab();
+    };
+    const onWake = () => {
+      useAppStore.getState().syncFromOtherTab();
+      useAppStore.getState().resumeTodayIfStale();
+    };
+    window.addEventListener("storage", onStorage);
     document.addEventListener("visibilitychange", onWake);
     window.addEventListener("pageshow", onWake);
     window.addEventListener("focus", onWake);
     return () => {
+      window.removeEventListener("storage", onStorage);
       document.removeEventListener("visibilitychange", onWake);
       window.removeEventListener("pageshow", onWake);
       window.removeEventListener("focus", onWake);

@@ -237,6 +237,33 @@ input[type="time"]::-webkit-calendar-picker-indicator {
   cursor: pointer;
 }
 
+/*
+ * Messaggi: con i colori e il carattere dell'app (chiaro e scuro) e, sul telefono, sopra la barra in basso, che così
+ * resta leggibile e si può toccare.
+ */
+html [data-sonner-toaster][data-sonner-theme] {
+  font-family: var(--font-sans);
+  --normal-bg: var(--color-popover);
+  --normal-border: var(--color-border);
+  --normal-text: var(--color-foreground);
+  --success-bg: var(--color-success-soft);
+  --success-border: color-mix(in oklab, var(--color-success) 30%, transparent);
+  --success-text: var(--color-success);
+  --warning-bg: var(--color-warning-soft);
+  --warning-border: color-mix(in oklab, var(--color-warning) 35%, transparent);
+  --warning-text: var(--color-warning);
+  --error-bg: var(--color-danger-soft);
+  --error-border: color-mix(in oklab, var(--color-destructive) 35%, transparent);
+  --error-text: var(--color-destructive);
+}
+
+@media (max-width: 767px) {
+  html [data-sonner-toaster][data-sonner-theme] {
+    --offset-bottom: 4.5rem !important;
+    --mobile-offset-bottom: 4.5rem !important;
+  }
+}
+
 .app-shell {
   min-height: 100dvh;
   background:

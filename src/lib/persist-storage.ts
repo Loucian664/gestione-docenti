@@ -5,7 +5,7 @@ import type { PersistedData } from "./types";
 const OLD_KEYS = ["copertura-plesso-v5", "copertura-plesso-v4", "copertura-plesso-v3", "copertura-plesso-v2"];
 const IDB_NAME = "copertura-plesso";
 const IDB_STORE = "kv";
-const PERSIST_KEY = "copertura-plesso";
+export const PERSIST_KEY = "copertura-plesso";
 export const PERSIST_VERSION = 7;
 
 let writesEnabled = false;
@@ -435,6 +435,16 @@ export function readPersistedJsonSync(): string | null {
 export function readMergedPersistSync(): PersistSlice | null {
   if (typeof window === "undefined") return null;
   return mergeAllRaw([lsGet(PERSIST_KEY), ssGet(PERSIST_KEY), ...OLD_KEYS.map(lsGet)]);
+}
+
+/**
+ * Il salvataggio fatto intanto da un'altra scheda o finestra dell'app, se è più recente di quello di questa
+ * (`savedAt`). Senza prenderlo, alla prima modifica questa scheda ci scriverebbe sopra i suoi dati vecchi.
+ */
+export function readNewerSave(savedAt: number): PersistSlice | null {
+  if (typeof window === "undefined") return null;
+  const raw = lsGet(PERSIST_KEY);
+  return persistSavedAt(raw) > savedAt ? parsePersist(raw) : null;
 }
 
 export async function readPersistedIdb(): Promise<string | null> {

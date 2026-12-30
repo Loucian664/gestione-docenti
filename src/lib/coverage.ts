@@ -13,6 +13,7 @@ import { dateInRange, eachIsoInRange, isWeekend, monthRange, toSchoolDay } from 
 import { allTeachers, findAnyTeacher } from "./replace-teacher";
 import { isMensaPeriod } from "./periods";
 import { subjectParts } from "./subject-groups";
+import { countOf } from "./utils";
 
 export type CoverageNeed = {
   key: string;
@@ -20,6 +21,8 @@ export type CoverageNeed = {
   slot: TimetableSlot;
   absence: Absence;
   substitution: Substitution | null;
+  /** la copertura assegnata a un docente che poi risulta assente in quell'ora: non vale più, l'ora torna da coprire */
+  lapsed?: Substitution;
 };
 
 export function teacherName(t: Teacher): string {
@@ -65,6 +68,10 @@ export function absencesOnDate(data: PersistedData, date: string): Absence[] {
   return data.absences.filter((a) => dateInRange(date, a.dateFrom, a.dateTo));
 }
 
+function lowerFirst(text: string): string {
+  return text.charAt(0).toLocaleLowerCase("it-IT") + text.slice(1);
+}
+
 function periodMark(label: string): string {
   return label.match(/\d+ª/)?.[0] ?? label;
 }
@@ -80,6 +87,26 @@ export function isTeacherAbsent(
     if (a.allDay) return true;
     return a.periodIds.includes(periodId);
   });
+}
+
+/**
+ * Le assenze del docente già segnate negli stessi giorni e nelle stesse ore di quella che si sta scrivendo: per
+ * avvisare prima di registrarla due volte. Senza ore scelte non c'è ancora niente da confrontare.
+ */
+export function overlappingAbsences(
+  data: Pick<PersistedData, "absences">,
+  draft: Pick<Absence, "teacherId" | "dateFrom" | "dateTo" | "allDay" | "periodIds">,
+  skipId?: string,
+): Absence[] {
+  if (!draft.teacherId || !draft.dateFrom || !draft.dateTo) return [];
+  return data.absences.filter(
+    (a) =>
+      a.id !== skipId &&
+      a.teacherId === draft.teacherId &&
+      a.dateFrom <= draft.dateTo &&
+      a.dateTo >= draft.dateFrom &&
+      (draft.allDay ? a.allDay || a.periodIds.length > 0 : draft.periodIds.some((id) => a.allDay || a.periodIds.includes(id))),
+  );
 }
 
 /** L'assenza del docente in quell'ora (la prima, se sono più d'una). */
@@ -143,7 +170,7 @@ export function outingsOnDate(data: PersistedData, date: string): OutingRow[] {
 }
 
 /** «Uscita didattica con 3A, 3B»; per gli altri motivi solo il nome del motivo. */
-export function absenceReasonText(data: PersistedData, a: Absence): string {
+export function absenceReasonText(data: Pick<PersistedData, "classes">, a: Absence): string {
   const label = ABSENCE_REASONS.find((r) => r.value === a.reason)?.label ?? "Assenza";
   if (a.reason !== "uscita_didattica") return label;
   const names = (a.classIds ?? [])
@@ -172,6 +199,10 @@ export function coverageNeeds(data: PersistedData, date: string): CoverageNeed[]
   if (!day || !data.settings.days.includes(day)) return [];
   const absences = absencesOnDate(data, date);
   const needs: CoverageNeed[] = [];
+  // la stessa ora di due assenze sovrapposte dello stesso docente si copre (e si conta) una volta sola
+  const seen = new Set<string>();
+  const absentNow = (teacherId: string, periodId: string) =>
+    absences.some((a) => a.teacherId === teacherId && (a.allDay || a.periodIds.includes(periodId)));
   // classi in uscita didattica, per ora: le loro lezioni non si coprono
   const outByPeriod = new Map<string, Map<string, Absence>>();
   const isOut = (slot: TimetableSlot) => {
@@ -195,7 +226,10 @@ export function coverageNeeds(data: PersistedData, date: string): CoverageNeed[]
       return !isOut(s);
     });
     for (const slot of slots) {
-      const substitution =
+      const once = `${slot.id}|${absence.teacherId}`;
+      if (seen.has(once)) continue;
+      seen.add(once);
+      const saved =
         data.substitutions.find(
           (x) =>
             x.date === date &&
@@ -203,22 +237,27 @@ export function coverageNeeds(data: PersistedData, date: string): CoverageNeed[]
             x.classId === slot.classId &&
             x.absentTeacherId === absence.teacherId,
         ) ?? null;
+      // il sostituto nel frattempo è assente anche lui: l'ora torna da coprire
+      const lapsed = Boolean(saved?.substituteId && absentNow(saved.substituteId, slot.periodId));
       needs.push({
         key: `${date}-${slot.id}-${absence.id}`,
         date,
         slot,
         absence,
-        substitution,
+        substitution: lapsed ? null : saved,
+        ...(lapsed && saved ? { lapsed: saved } : {}),
       });
     }
   }
 
   const periodOrder = new Map(data.settings.periods.map((p) => [p.id, p.index]));
+  const classNames = new Map(data.classes.map((c) => [c.id, c.name]));
   needs.sort((a, b) => {
     const pa = periodOrder.get(a.slot.periodId) ?? 0;
     const pb = periodOrder.get(b.slot.periodId) ?? 0;
     if (pa !== pb) return pa - pb;
-    return a.slot.classId.localeCompare(b.slot.classId);
+    // per nome: le classi aggiunte a mano hanno un codice a caso
+    return (classNames.get(a.slot.classId) ?? "").localeCompare(classNames.get(b.slot.classId) ?? "", "it");
   });
   return needs;
 }
@@ -550,10 +589,26 @@ export function freeTeachers(
   });
 }
 
+/**
+ * Le sostituzioni che valgono nei conteggi: senza quelle di chi in quell'ora risulta assente (in Oggi l'ora è di
+ * nuovo da coprire, vedi `lapsed`).
+ */
+export function validSubstitutions(data: Pick<PersistedData, "absences" | "substitutions">): Substitution[] {
+  const byTeacher = new Map<string, Absence[]>();
+  for (const a of data.absences) byTeacher.set(a.teacherId, [...(byTeacher.get(a.teacherId) ?? []), a]);
+  return data.substitutions.filter(
+    (s) =>
+      !s.substituteId ||
+      !(byTeacher.get(s.substituteId) ?? []).some(
+        (a) => a.dateFrom <= s.date && a.dateTo >= s.date && (a.allDay || a.periodIds.includes(s.periodId)),
+      ),
+  );
+}
+
 export function monthSubCounts(data: PersistedData, date: string): Record<string, number> {
   const { from, to } = monthRange(date);
   const counts: Record<string, number> = {};
-  for (const s of data.substitutions) {
+  for (const s of validSubstitutions(data)) {
     if (!s.substituteId) continue;
     if (s.date < from || s.date > to) continue;
     counts[s.substituteId] = (counts[s.substituteId] ?? 0) + 1;
@@ -690,6 +745,7 @@ export function rankSubstitutes(
   for (const s of data.substitutions) {
     if (s.date !== need.date || s.periodId !== need.slot.periodId || !s.substituteId) continue;
     if (s.classId === need.slot.classId || isShiftType(s.type) || s.type === "divisione") continue;
+    if (isTeacherAbsent(data, s.substituteId, s.date, s.periodId)) continue;
     if (!coveringThisHour.has(s.substituteId)) coveringThisHour.set(s.substituteId, s.classId);
   }
 
@@ -840,9 +896,9 @@ export function rankSubstitutes(
         onSite = false;
         score += 62;
         if (arriveEarly) {
-          reasons.push(`Può entrare un’ora prima (${presence.label})`);
+          reasons.push(`Può entrare un’ora prima (${lowerFirst(presence.label)})`);
         } else {
-          reasons.push(`Può uscire un’ora dopo (${presence.label})`);
+          reasons.push(`Può uscire un’ora dopo (${lowerFirst(presence.label)})`);
         }
         inferredType = "eccedente";
       } else if (teacher.role === "potenziamento" || pullable) {
@@ -915,7 +971,7 @@ export function rankSubstitutes(
 
       const monthCount = counts[teacher.id] ?? 0;
       score += Math.max(0, 10 - monthCount * 2);
-      if (monthCount > 0) reasons.push(`${monthCount} ore questo mese`);
+      if (monthCount > 0) reasons.push(`${countOf(monthCount, "ora", "ore")} questo mese`);
 
       return {
         teacher,
@@ -1066,7 +1122,7 @@ export function loadByTeacher(data: PersistedData, from: string, to: string): Te
       total: 0,
     });
   }
-  for (const s of data.substitutions) {
+  for (const s of validSubstitutions(data)) {
     if (!s.substituteId) continue;
     if (s.date < from || s.date > to) continue;
     const row = map.get(s.substituteId);
@@ -1109,7 +1165,7 @@ function roundClock(hhmm: string): string {
 
 /** Ore segnate come eccedenti: chi ha coperto, la classe e l’orario arrotondato all’ora. */
 export function eccedenteLines(data: PersistedData, from: string, to: string): EccedenteLine[] {
-  return data.substitutions
+  return validSubstitutions(data)
     .filter((s) => s.type === "eccedente" && s.substituteId && s.date >= from && s.date <= to)
     .map((s) => {
       const teacher = findAnyTeacher(data, s.substituteId);
@@ -1275,20 +1331,26 @@ export function absencesByReason(data: PersistedData, from: string, to: string):
   }
   const schoolDays = data.settings.days;
   const spans = new Map<string, AbsenceSpan[]>();
+  // lo stesso giorno di due assenze sovrapposte, con lo stesso motivo, conta una volta sola
+  const counted = new Set<string>();
   for (const a of data.absences) {
     const row = map.get(a.teacherId);
     if (!row) continue;
     const start = a.dateFrom > from ? a.dateFrom : from;
     const end = a.dateTo < to ? a.dateTo : to;
     if (start > end) continue;
-    let n = 0;
-    for (const iso of eachIsoInRange(start, end)) {
-      if (!isWeekend(iso, schoolDays)) n += 1;
-    }
-    if (n === 0) continue;
     // l'uscita didattica non è un'assenza: il docente è in servizio
     if (a.reason === "uscita_didattica") continue;
     const key = ABSENCE_REASONS.some((r) => r.value === a.reason) ? a.reason : "altro";
+    let n = 0;
+    for (const iso of eachIsoInRange(start, end)) {
+      const day = `${a.teacherId}|${key}|${iso}`;
+      if (isWeekend(iso, schoolDays) || counted.has(day)) continue;
+      counted.add(day);
+      n += 1;
+    }
+    // per i motivi a ore contano le ore, anche se il giorno c'è già
+    if (n === 0 && !isHourReason(key)) continue;
     row.byReason[key] += n;
     if (isHourReason(key)) {
       const k = `${a.teacherId}|${key}`;

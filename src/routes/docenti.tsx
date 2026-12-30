@@ -1,10 +1,10 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { Fragment, useMemo, useState, type ReactNode } from "react";
+import { Fragment, useMemo, useState } from "react";
 import { PageHeader } from "@/components/layout";
 import { Button } from "@/components/ui/button";
+import { Field } from "@/components/field";
 import { DialogActions } from "@/components/dialog-actions";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Badge } from "@/components/ui/badge";
@@ -65,12 +65,17 @@ function DocentiPage() {
         <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-ink-faint" />
         <Input className="pl-9" placeholder="Cerca per cognome o materia" value={q} onChange={(e) => setQ(e.target.value)} />
       </div>
+      {list.length === 0 && (
+        <p className="mb-4 text-sm text-muted-foreground">
+          {q.trim() ? `Nessun docente trovato con «${q.trim()}».` : "Nessun docente: aggiungine uno con «Nuovo docente»."}
+        </p>
+      )}
       <MissingTeachersBox
         className="mb-4"
         items={missing}
         note="Il docente si indica nella sua scheda, in «Classi e materie»."
       />
-      <ul className="paper-panel divide-y divide-border rounded-xl md:hidden">
+      <ul className={cn("paper-panel divide-y divide-border rounded-xl md:hidden", list.length === 0 && "hidden")}>
         {list.map((t) => (
           <li key={t.id} className="flex items-start gap-2 py-3 pr-1 pl-4">
             <button type="button" onClick={() => setEditing(t)} className="min-w-0 flex-1 text-left">
@@ -103,7 +108,7 @@ function DocentiPage() {
           </li>
         ))}
       </ul>
-      <div className="paper-panel hidden overflow-x-auto rounded-xl md:block">
+      <div className={cn("paper-panel hidden overflow-x-auto rounded-xl", list.length > 0 && "md:block")}>
         <table className="w-full min-w-[52rem] text-sm">
           <thead>
             <tr className="border-b border-border text-left text-[12px] text-muted-foreground">
@@ -369,6 +374,8 @@ function TeacherDialog({ value, onClose }: { value: Teacher | "new"; onClose: ()
   const current = isNew || !value ? null : value;
   const [lastName, setLastName] = useState(current?.lastName ?? "");
   const [firstName, setFirstName] = useState(current?.firstName ?? "");
+  // «Salva» senza cognome: lo dice accanto al campo
+  const [nameMissing, setNameMissing] = useState(false);
   const [subjects, setSubjects] = useState(current?.subjects.join(", ") ?? "");
   const [weeklyHours, setWeeklyHours] = useState(String(current?.weeklyHours ?? 18));
   const [dispHours, setDispHours] = useState(String(current?.dispHours ?? 0));
@@ -470,7 +477,6 @@ function TeacherDialog({ value, onClose }: { value: Teacher | "new"; onClose: ()
       preferSlots: current?.preferSlots ?? [],
       mustSlots: current?.mustSlots ?? [],
     };
-    if (!payload.lastName) return null;
     const parsed =
       payload.role === "potenziamento"
         ? []
@@ -484,8 +490,12 @@ function TeacherDialog({ value, onClose }: { value: Teacher | "new"; onClose: ()
 
   /** `sameName`: il nome è solo corretto, anche se ha già assenze o sostituzioni segnate. */
   function save(sameName = false) {
+    if (!lastName.trim()) {
+      setNameMissing(true);
+      document.getElementById("teacher-last-name")?.focus();
+      return;
+    }
     const card = cardData();
-    if (!card) return;
     if (!sameName && nameChanged && hasHistory) {
       setStep("rename");
       return;
@@ -514,7 +524,7 @@ function TeacherDialog({ value, onClose }: { value: Teacher | "new"; onClose: ()
 
   function replace() {
     const card = cardData();
-    if (!card || !current || !newName.lastName.trim() || !fromDate) return;
+    if (!current || !newName.lastName.trim() || !fromDate) return;
     // le altre modifiche della scheda si salvano col nome di chi lascia, poi la scheda passa a chi arriva
     store.saveTeacherCard(
       current.id,
@@ -652,12 +662,23 @@ function TeacherDialog({ value, onClose }: { value: Teacher | "new"; onClose: ()
         <div className="grid gap-3">
           <div className="grid grid-cols-2 gap-3">
             <Field label="Cognome">
-              <Input value={lastName} onChange={(e) => setLastName(e.target.value)} required />
+              <Input
+                id="teacher-last-name"
+                value={lastName}
+                onChange={(e) => setLastName(e.target.value)}
+                aria-invalid={nameMissing && !lastName.trim()}
+                required
+              />
             </Field>
             <Field label="Nome">
               <Input value={firstName} onChange={(e) => setFirstName(e.target.value)} />
             </Field>
           </div>
+          {nameMissing && !lastName.trim() && (
+            <p role="alert" className="-mt-1 text-[12px] font-medium text-destructive">
+              Scrivi il cognome per salvare la scheda.
+            </p>
+          )}
           {current && (
             <div className="-mt-1 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
               <p className="text-[12px] text-muted-foreground">Al suo posto arriva un’altra persona?</p>
@@ -900,15 +921,6 @@ function ColorSwatches({ value, onChange }: { value: string; onChange: (color: s
           ))}
         </div>
       ))}
-    </div>
-  );
-}
-
-function Field({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="flex min-w-0 flex-col gap-1.5">
-      <Label>{label}</Label>
-      {children}
     </div>
   );
 }

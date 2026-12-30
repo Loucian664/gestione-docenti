@@ -153,9 +153,18 @@ export function dateOnLaunch(today = todayIso()): string {
   return today;
 }
 
-/** App left open overnight: if the chosen day is in the past, jump to today. */
-export function dateOnResume(saved: string, today = todayIso()): string {
-  return saved < today ? today : saved;
+/**
+ * App left open overnight: if the chosen day is in the past, jump to today. `seen`: the day the app was last in the
+ * foreground; within the same day a past date was chosen on purpose and stays.
+ */
+export function dateOnResume(saved: string, today = todayIso(), seen = ""): string {
+  return saved < today && seen !== today ? today : saved;
+}
+
+/** «Dal» e «Al» in ordine, anche se scritti al contrario; null se una delle due date manca. */
+export function orderedRange(from: string, to: string): { from: string; to: string } | null {
+  if (!from || !to) return null;
+  return from <= to ? { from, to } : { from: to, to: from };
 }
 
 /** Anno scolastico italiano: 1 settembre → 31 agosto. Accetta "2026/2027". */

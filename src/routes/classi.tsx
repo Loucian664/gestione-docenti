@@ -144,7 +144,10 @@ function ClassDialog({ value, onClose }: { value: SchoolClass | "new"; onClose: 
   const isNew = value === "new";
   const current = isNew || !value ? null : value;
   const [grade, setGrade] = useState<1 | 2 | 3>(current?.grade ?? 1);
-  const [section, setSection] = useState(current?.section ?? "A");
+  const [section, setSection] = useState(
+    // la prima lettera libera di quell'anno: la 1ª A di solito c'è già
+    () => current?.section ?? [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"].find((x) => !store.classes.some((c) => c.name === `1ª ${x}`)) ?? "A",
+  );
   const [students, setStudents] = useState(String(current?.students ?? 22));
   const [tempo, setTempo] = useState<Tempo>(current?.tempo ?? "TN");
   const [askDelete, setAskDelete] = useState(false);
@@ -158,8 +161,16 @@ function ClassDialog({ value, onClose }: { value: SchoolClass | "new"; onClose: 
     .join(" e ");
   const lostSentence = lostText ? `Si tolgono anche ${lostText}.` : "La classe non ha lezioni né cattedre.";
 
+  // due classi con lo stesso nome non si distinguono più in orario e nelle sostituzioni
+  const name = `${grade}ª ${section.trim().toUpperCase()}`;
+  const problem = !section.trim()
+    ? "Scrivi la sezione."
+    : store.classes.some((c) => c.id !== current?.id && c.name === name)
+      ? `La ${name} c’è già: scegli un’altra sezione.`
+      : "";
+
   function save() {
-    const name = `${grade}ª ${section.trim().toUpperCase()}`;
+    if (problem) return;
     const payload = {
       name,
       grade,
@@ -211,25 +222,31 @@ function ClassDialog({ value, onClose }: { value: SchoolClass | "new"; onClose: 
         <div className="grid min-w-0 gap-3">
           <div className="grid grid-cols-2 gap-3">
             <div className="flex min-w-0 flex-col gap-1.5">
-              <Label>Anno</Label>
-              <NativeSelect value={String(grade)} onChange={(e) => setGrade(Number(e.target.value) as 1 | 2 | 3)}>
+              <Label htmlFor="class-grade">Anno</Label>
+              <NativeSelect id="class-grade" value={String(grade)} onChange={(e) => setGrade(Number(e.target.value) as 1 | 2 | 3)}>
                 <option value="1">1ª</option>
                 <option value="2">2ª</option>
                 <option value="3">3ª</option>
               </NativeSelect>
             </div>
             <div className="flex min-w-0 flex-col gap-1.5">
-              <Label>Sezione</Label>
-              <Input value={section} onChange={(e) => setSection(e.target.value)} maxLength={2} />
+              <Label htmlFor="class-section">Sezione</Label>
+              <Input id="class-section" value={section} onChange={(e) => setSection(e.target.value)} maxLength={2} />
             </div>
           </div>
+          {problem && (
+            <p role="status" className="-mt-1 text-[12px] text-warning">
+              {problem}
+            </p>
+          )}
           <div className="flex flex-col gap-1.5">
-            <Label>Alunni</Label>
-            <Input type="number" min={0} value={students} onChange={(e) => setStudents(e.target.value)} />
+            <Label htmlFor="class-students">Alunni</Label>
+            <Input id="class-students" type="number" min={0} value={students} onChange={(e) => setStudents(e.target.value)} />
           </div>
           <div className="flex flex-col gap-1.5">
-            <Label>Tempo</Label>
+            <Label htmlFor="class-tempo">Tempo</Label>
             <NativeSelect
+              id="class-tempo"
               value={tempo}
               onChange={(e) => {
                 const next = e.target.value as Tempo;
@@ -244,7 +261,7 @@ function ClassDialog({ value, onClose }: { value: SchoolClass | "new"; onClose: 
               <option value="TP">Tempo prolungato</option>
             </NativeSelect>
           </div>
-          <DialogActions className="pt-2" primary={<Button onClick={save}>Salva</Button>}>
+          <DialogActions className="pt-2" primary={<Button onClick={save} disabled={Boolean(problem)}>Salva</Button>}>
             {!isNew && current && (
               <Button variant="outline" onClick={() => setAskDelete(true)}>
                 Elimina

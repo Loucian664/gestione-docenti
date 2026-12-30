@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
+import { ScrollGrid } from "@/components/scroll-grid";
 import { useAppStore, snapshot } from "@/lib/store";
 import { officialData } from "@/lib/saved-timetables";
 import { withFormerTeachers } from "@/lib/replace-teacher";
@@ -20,7 +21,7 @@ import {
   HOUR_REASON_LIMITS,
   type AbsenceReasonRow,
 } from "@/lib/coverage";
-import { formatItDate, isoDate, monthRange, schoolYearRange } from "@/lib/dates";
+import { formatItDate, isoDate, monthRange, orderedRange, schoolYearRange } from "@/lib/dates";
 import { archivedYearData, archivedYearLabels } from "@/lib/school-years";
 import { reportXlsx, eccedenteXlsx, eccedentePdf, schoolFileTag } from "@/lib/export";
 import { shareOrSaveFile, shareJpeg, toastSave, openPdfTab } from "@/lib/share-file";
@@ -29,6 +30,7 @@ import { reportJpeg } from "@/lib/sheet-image";
 import { REPORT_REASONS, type AbsenceReason } from "@/lib/types";
 import { Download, Images as ImageIcon, FileText } from "lucide-react";
 import { toast } from "sonner";
+import { cn, STICKY_COL } from "@/lib/utils";
 
 export const Route = createFileRoute("/report")({ component: ReportPage });
 
@@ -44,6 +46,8 @@ function ReportPage() {
   const initial = monthRange(data.selectedDate);
   const [from, setFrom] = useState(initial.from);
   const [to, setTo] = useState(initial.to);
+  // scritte al contrario valgono lo stesso periodo; senza una delle due date, il mese
+  const range = orderedRange(from, to) ?? initial;
 
   function chooseYear(id: string) {
     const next = archived.find((y) => y.id === id);
@@ -53,10 +57,10 @@ function ReportPage() {
     setTo(range.to);
   }
 
-  const loads = useMemo(() => loadByTeacher(data, from, to), [data, from, to]);
+  const loads = useMemo(() => loadByTeacher(data, range.from, range.to), [data, range.from, range.to]);
   const absenceRows = useMemo(
-    () => absencesByReason(data, from, to).filter(hasAbsences),
-    [data, from, to],
+    () => absencesByReason(data, range.from, range.to).filter(hasAbsences),
+    [data, range.from, range.to],
   );
   const withName = loads
     .map((row) => {
@@ -132,7 +136,7 @@ function ReportPage() {
             <Button
               variant="outline"
               onClick={() => {
-                void shareOrSaveFile(reportXlsx(data, from, to, loads)).then((outcome) =>
+                void shareOrSaveFile(reportXlsx(data, range.from, range.to, loads)).then((outcome) =>
                   toastSave(outcome, "excel"),
                 );
               }}
@@ -145,8 +149,8 @@ function ReportPage() {
               onClick={() => {
                 void (async () => {
                   try {
-                    const blob = await reportJpeg(data, from, to);
-                    toastSave(await shareJpeg(`report-${from}-${to}.jpg`, blob), "image");
+                    const blob = await reportJpeg(data, range.from, range.to);
+                    toastSave(await shareJpeg(`report-${range.from}-${range.to}.jpg`, blob), "image");
                   } catch {
                     toast.error("Non sono riuscito a creare la foto.");
                   }
@@ -162,9 +166,9 @@ function ReportPage() {
                 const tab = openPdfTab();
                 void (async () => {
                   try {
-                    const blob = await reportJpeg(data, from, to);
+                    const blob = await reportJpeg(data, range.from, range.to);
                     const pdf = await jpegBlobToPdf(blob);
-                    toastSave(tab.show(`report-${from}-${to}.pdf`, pdf), "pdf");
+                    toastSave(tab.show(`report-${range.from}-${range.to}.pdf`, pdf), "pdf");
                   } catch {
                     tab.cancel();
                     toast.error("Non sono riuscito a creare il PDF.");
@@ -242,11 +246,11 @@ function ReportPage() {
         </div>
       )}
 
-      <div className="paper-panel overflow-x-auto rounded-xl">
+      <ScrollGrid unit={["Colonna", "Colonne"]}>
         <table className="w-full min-w-[720px] text-sm">
           <thead>
             <tr className="border-b border-border text-left text-[12px] text-muted-foreground">
-              <th className="px-4 py-2 font-medium">Docente</th>
+              <th className={cn(STICKY_COL, "px-4 py-2 font-medium")}>Docente</th>
               <th className="px-3 py-2 font-medium">Disp.</th>
               <th className="px-3 py-2 font-medium">Potenz.</th>
               <th className="px-3 py-2 font-medium">Recupero</th>
@@ -262,7 +266,7 @@ function ReportPage() {
               if (!t) return null;
               return (
                 <tr key={row.teacherId} className="border-b border-border last:border-0">
-                  <td className="px-4 py-2.5 font-medium">
+                  <td className={cn(STICKY_COL, "px-4 py-2.5 font-medium")}>
                     {t.lastName} {t.firstName}
                   </td>
                   <Cell n={row.disposizione} />
@@ -277,20 +281,20 @@ function ReportPage() {
             })}
           </tbody>
         </table>
-      </div>
+      </ScrollGrid>
 
       <h2 className="mt-8 mb-3 font-display text-lg">Assenze per motivo</h2>
       <p className="mb-3 text-sm text-muted-foreground">
         Valori in giorni di scuola; assemblea sindacale e permessi brevi in ore, secondo gli orari delle campanelle.
       </p>
-      <div className="paper-panel overflow-x-auto rounded-xl">
-        {absenceRows.length === 0 ? (
-          <p className="px-4 py-6 text-sm text-muted-foreground">Nessuna assenza in questo periodo.</p>
-        ) : (
+      {absenceRows.length === 0 ? (
+        <p className="paper-panel rounded-xl px-4 py-6 text-sm text-muted-foreground">Nessuna assenza in questo periodo.</p>
+      ) : (
+        <ScrollGrid unit={["Colonna", "Colonne"]}>
           <table className="w-full min-w-[860px] text-sm">
             <thead>
               <tr className="border-b border-border text-left text-[12px] text-muted-foreground">
-                <th className="px-4 py-2 font-medium">Docente</th>
+                <th className={cn(STICKY_COL, "px-4 py-2 font-medium")}>Docente</th>
                 {REPORT_REASONS.map((r) => (
                   <th key={r.value} className="px-3 py-2 font-medium">
                     {REASON_COL[r.value] ?? r.label}
@@ -306,7 +310,7 @@ function ReportPage() {
                 if (!t) return null;
                 return (
                   <tr key={row.teacherId} className="border-b border-border last:border-0">
-                    <td className="px-4 py-2.5 font-medium">
+                    <td className={cn(STICKY_COL, "px-4 py-2.5 font-medium")}>
                       {t.lastName} {t.firstName}
                     </td>
                     {REPORT_REASONS.map((r) => (
@@ -318,8 +322,8 @@ function ReportPage() {
               })}
             </tbody>
           </table>
-        )}
-      </div>
+        </ScrollGrid>
+      )}
 
       <div className="mt-8 mb-3 flex flex-wrap items-end justify-between gap-3">
         <div>
@@ -361,14 +365,14 @@ function ReportPage() {
           </Button>
         </div>
       </div>
-      <div className="paper-panel overflow-x-auto rounded-xl">
-        {yearEccedenteLines.length === 0 ? (
-          <p className="px-4 py-6 text-sm text-muted-foreground">Nessuna ora eccedente in questo anno.</p>
-        ) : (
+      {yearEccedenteLines.length === 0 ? (
+        <p className="paper-panel rounded-xl px-4 py-6 text-sm text-muted-foreground">Nessuna ora eccedente in questo anno.</p>
+      ) : (
+        <ScrollGrid unit={["Colonna", "Colonne"]}>
           <table className="w-full min-w-[640px] text-sm">
             <thead>
               <tr className="border-b border-border text-left text-[12px] text-muted-foreground">
-                <th className="px-4 py-2 font-medium">Data</th>
+                <th className={cn(STICKY_COL, "px-4 py-2 font-medium")}>Data</th>
                 <th className="px-3 py-2 font-medium">Docente</th>
                 <th className="px-3 py-2 font-medium">Classe</th>
                 <th className="px-3 py-2 font-medium">Ora</th>
@@ -379,7 +383,7 @@ function ReportPage() {
             <tbody>
               {yearEccedenteLines.map((row) => (
                 <tr key={row.id} className="border-b border-border last:border-0">
-                  <td className="px-4 py-2.5 tabular-nums">{formatItDate(row.date)}</td>
+                  <td className={cn(STICKY_COL, "px-4 py-2.5 tabular-nums")}>{formatItDate(row.date)}</td>
                   <td className="px-3 py-2.5 font-medium">{row.teacher}</td>
                   <td className="px-3 py-2.5">{row.className}</td>
                   <td className="px-3 py-2.5 tabular-nums">{row.hour}</td>
@@ -389,8 +393,8 @@ function ReportPage() {
               ))}
             </tbody>
           </table>
-        )}
-      </div>
+        </ScrollGrid>
+      )}
 
       <h2 className="mt-8 mb-1 font-display text-lg">Anno scolastico {data.settings.schoolYear}</h2>
       <p className="mb-3 text-sm text-muted-foreground">
@@ -398,7 +402,7 @@ function ReportPage() {
       </p>
       {yearStatCards.length === 0 ? (
         <p className="mb-5 text-sm text-muted-foreground">
-          Nessuna assenza né ora eccedente in anagrafe per quest’anno.
+          Nessuna assenza né ora eccedente segnata in quest’anno.
         </p>
       ) : (
         <div className="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
@@ -411,14 +415,14 @@ function ReportPage() {
         Assemblea sindacale: 10 ore per anno scolastico. Permessi brevi: fino all’orario settimanale del docente (18 ore
         per una cattedra intera). Chi supera il limite è evidenziato.
       </p>
-      <div className="paper-panel overflow-x-auto rounded-xl">
-        {yearAbsenceRows.length === 0 ? (
-          <p className="px-4 py-6 text-sm text-muted-foreground">Nessuna assenza registrata in questo anno.</p>
-        ) : (
+      {yearAbsenceRows.length === 0 ? (
+        <p className="paper-panel rounded-xl px-4 py-6 text-sm text-muted-foreground">Nessuna assenza registrata in questo anno.</p>
+      ) : (
+        <ScrollGrid unit={["Colonna", "Colonne"]}>
           <table className="w-full min-w-[860px] text-sm">
             <thead>
               <tr className="border-b border-border text-left text-[12px] text-muted-foreground">
-                <th className="px-4 py-2 font-medium">Docente</th>
+                <th className={cn(STICKY_COL, "px-4 py-2 font-medium")}>Docente</th>
                 {REPORT_REASONS.map((r) => (
                   <th key={r.value} className="px-3 py-2 font-medium">
                     {REASON_COL[r.value] ?? r.label}
@@ -434,7 +438,7 @@ function ReportPage() {
                 if (!t) return null;
                 return (
                   <tr key={row.teacherId} className="border-b border-border last:border-0">
-                    <td className="px-4 py-2.5 font-medium">
+                    <td className={cn(STICKY_COL, "px-4 py-2.5 font-medium")}>
                       {t.lastName} {t.firstName}
                     </td>
                     {REPORT_REASONS.map((r) => (
@@ -446,8 +450,8 @@ function ReportPage() {
               })}
             </tbody>
           </table>
-        )}
-      </div>
+        </ScrollGrid>
+      )}
     </div>
   );
 }

@@ -10,16 +10,20 @@ import { ABSENCE_REASONS } from "@/lib/types";
 import type { Absence, AbsenceReason } from "@/lib/types";
 import { snapshot, useAppStore } from "@/lib/store";
 import {
+  absenceReasonText,
   absenceSpans,
+  coverageNeeds,
   formatHours,
   HOUR_REASON_LIMITS,
   isHourReason,
+  overlappingAbsences,
   reasonSpans,
   spanMinutes,
   teacherName,
 } from "@/lib/coverage";
 import { officialData } from "@/lib/saved-timetables";
-import { schoolYearRange } from "@/lib/dates";
+import { eachIsoInRange, formatMedium, schoolYearRange } from "@/lib/dates";
+import { countOf } from "@/lib/utils";
 import { isMensaPeriod, visiblePeriods } from "@/lib/periods";
 import { toast } from "sonner";
 
@@ -93,6 +97,29 @@ export function AbsenceDialog({
   }, [open, teacherId, reason, dateFrom, dateTo, allDay, periodIds, initial, store.absences]);
   const usageOver = usage ? usage.after > usage.limit * 60 : false;
 
+  // la stessa assenza segnata due volte: si avvisa prima di registrarla
+  const overlaps = useMemo(
+    () =>
+      open
+        ? overlappingAbsences({ absences: store.absences }, { teacherId, dateFrom, dateTo, allDay, periodIds }, initial?.id)
+        : [],
+    [open, store.absences, teacherId, dateFrom, dateTo, allDay, periodIds, initial],
+  );
+
+  /** Dopo il salvataggio: se ci sono ore da coprire e quante ne doveva coprire chi ora è assente. */
+  function outcome(from: string, to: string): { open: boolean; lapsed: number } {
+    const after = officialData(snapshot(useAppStore.getState()));
+    let toCover = false;
+    let lapsed = 0;
+    for (const iso of eachIsoInRange(from, to)) {
+      for (const n of coverageNeeds(after, iso)) {
+        if (n.absence.teacherId === teacherId && !n.substitution) toCover = true;
+        if (n.lapsed?.substituteId === teacherId) lapsed += 1;
+      }
+    }
+    return { open: toCover, lapsed };
+  }
+
   function togglePeriod(id: string) {
     setPeriodIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   }
@@ -107,6 +134,12 @@ export function AbsenceDialog({
   // un'uscita didattica senza classi non toglierebbe nessuna lezione da coprire
   const outing = reason === "uscita_didattica";
   const noClasses = outing && classIds.length === 0;
+
+  /** «Al» non resta mai prima di «Dal»: si sposta con lui. */
+  function changeFrom(value: string) {
+    setDateFrom(value);
+    if (value && dateTo < value) setDateTo(value);
+  }
 
   function submit(e: FormEvent) {
     e.preventDefault();
@@ -123,12 +156,18 @@ export function AbsenceDialog({
     };
     if (initial) {
       updateAbsence(initial.id, payload);
-      toast.success(outing ? "Uscita didattica aggiornata" : "Assenza aggiornata");
+      const { lapsed } = outcome(payload.dateFrom, payload.dateTo);
+      toast.success(outing ? "Uscita didattica aggiornata" : "Assenza aggiornata", {
+        description: lapsed ? lapsedText(lapsed) : undefined,
+        duration: lapsed ? 8000 : undefined,
+      });
     } else {
       addAbsence(payload);
-      toast.success(
-        outing ? "Uscita didattica registrata. Copri ora le altre ore del docente." : "Assenza registrata. Assegna ora le sostituzioni.",
-      );
+      const done = outcome(payload.dateFrom, payload.dateTo);
+      toast.success(registeredText(outing, done.open), {
+        description: done.lapsed ? lapsedText(done.lapsed) : undefined,
+        duration: done.lapsed ? 8000 : undefined,
+      });
     }
     onOpenChange(false);
   }
@@ -163,11 +202,11 @@ export function AbsenceDialog({
           <div className="grid grid-cols-2 gap-3">
             <div className="flex min-w-0 flex-col gap-1.5">
               <Label htmlFor="from">Dal</Label>
-              <Input id="from" type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} required />
+              <Input id="from" type="date" value={dateFrom} onChange={(e) => changeFrom(e.target.value)} required />
             </div>
             <div className="flex min-w-0 flex-col gap-1.5">
               <Label htmlFor="to">Al</Label>
-              <Input id="to" type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} required />
+              <Input id="to" type="date" min={dateFrom || undefined} value={dateTo} onChange={(e) => setDateTo(e.target.value)} required />
             </div>
           </div>
           <div className="flex min-w-0 flex-col gap-1.5">
@@ -247,6 +286,7 @@ export function AbsenceDialog({
                     <button
                       key={p.id}
                       type="button"
+                      aria-pressed={on}
                       onClick={() => togglePeriod(p.id)}
                       className={
                         on
@@ -289,6 +329,22 @@ export function AbsenceDialog({
               )}
             </p>
           )}
+          {overlaps.length > 0 && (
+            <p role="status" className="rounded-md bg-warning-soft px-3 py-2 text-[13px] leading-snug text-foreground">
+              <strong className="text-warning">Già segnata:</strong>{" "}
+              {overlaps
+                .slice(0, 2)
+                .map(
+                  (a) =>
+                    `${absenceReasonText({ classes }, a)}, ${formatMedium(a.dateFrom)}${
+                      a.dateFrom !== a.dateTo ? ` – ${formatMedium(a.dateTo)}` : ""
+                    }`,
+                )
+                .join("; ")}
+              {overlaps.length > 2 ? ` e ${countOf(overlaps.length - 2, "altra", "altre")}` : ""}. Le ore in comune si
+              coprono una volta sola.
+            </p>
+          )}
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="notes">Note</Label>
             <Textarea id="notes" value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} />
@@ -302,6 +358,17 @@ export function AbsenceDialog({
       </DialogContent>
     </Dialog>
   );
+}
+
+function registeredText(outing: boolean, open: boolean): string {
+  if (outing) return open ? "Uscita didattica registrata. Copri ora le altre ore del docente." : "Uscita didattica registrata.";
+  return open ? "Assenza registrata. Assegna ora le sostituzioni." : "Assenza registrata. Non ci sono ore da coprire.";
+}
+
+function lapsedText(n: number): string {
+  return n === 1
+    ? "Doveva coprire 1 ora di un collega: torna da coprire."
+    : `Doveva coprire ${n} ore di colleghi: tornano da coprire.`;
 }
 
 /** «nessuna ora», «1 ora», «2 ore», «1 h 35 min». */

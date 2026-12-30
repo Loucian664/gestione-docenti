@@ -75,6 +75,12 @@ function OggiPage() {
   const doubles = useMemo(() => doubleCovers(needs), [needs]);
   const className = (id: string) => data.classes.find((c) => c.id === id)?.name ?? "altra classe";
 
+  /** chi doveva coprire un'ora e nel frattempo risulta assente */
+  const lapsedName = (id: string | null) => {
+    const t = findAnyTeacher(data, id);
+    return t ? teacherShort(t, allTeachers(data)) : "Il sostituto";
+  };
+
   const [absenceOpen, setAbsenceOpen] = useState(false);
   // assenza aperta da «Docenti assenti» per modificarla; null = nuova assenza
   const [editing, setEditing] = useState<Absence | null>(null);
@@ -215,7 +221,7 @@ function OggiPage() {
       <div className="mb-5 flex flex-col items-center gap-3 lg:flex-row lg:items-center lg:justify-between">
         {/*
           Frecce ferme: ‹ allineata al lunedì della settimana e la data sempre nello spazio della più lunga
-          («Mercoledì 20 Novembre»). Da 400 px tutto su una riga; più stretto, «Oggi» e il calendario vanno
+          («Mercoledì 20 novembre»). Da 400 px tutto su una riga; più stretto, «Oggi» e il calendario vanno
           nella riga sotto. Sul computer la data ha uno spazio fisso.
         */}
         <div className="grid w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-1 gap-y-2 min-[400px]:grid-cols-[auto_minmax(11.5rem,1fr)_auto_auto_auto] sm:grid-cols-[auto_minmax(15rem,1fr)_auto_auto_auto] sm:gap-x-2 lg:flex lg:w-auto lg:gap-1.5">
@@ -228,7 +234,7 @@ function OggiPage() {
           >
             <ChevronLeft />
           </Button>
-          <p className="text-center font-display text-base capitalize leading-tight whitespace-nowrap sm:px-1 sm:text-xl lg:w-60">
+          <p className="text-center font-display text-base leading-tight whitespace-nowrap first-letter:uppercase sm:px-1 sm:text-xl lg:w-60">
             {formatDayMonth(date)}
           </p>
           <Button
@@ -321,7 +327,7 @@ function OggiPage() {
                   "mt-0.5 flex flex-col text-[12px] font-medium leading-tight md:flex-row md:gap-1",
                   active
                     ? "text-primary-foreground"
-                    : summary.absences.length === 0
+                    : summary.needs.length === 0
                       ? "text-muted-foreground"
                       : summary.uncovered > 0 || summary.doubled > 0
                         ? "text-destructive"
@@ -333,6 +339,15 @@ function OggiPage() {
                     <span aria-hidden>–</span>
                     <span>
                       nessuna<span className="hidden md:inline"> assenza</span>
+                    </span>
+                  </>
+                ) : summary.needs.length === 0 ? (
+                  // c'è chi è assente, ma quel giorno non ha ore da coprire: non è «coperto»
+                  <>
+                    <span className="tabular-nums">{summary.absences.length}</span>
+                    <span>
+                      {summary.absences.length === 1 ? "assente" : "assenti"}
+                      <span className="hidden md:inline">, nessuna ora</span>
                     </span>
                   </>
                 ) : summary.uncovered > 0 ? (
@@ -499,6 +514,8 @@ function OggiPage() {
             {absences.map((a) => {
               const t = findAnyTeacher(data, a.teacherId);
               const reason = absenceReasonText(data, a);
+              const hours = needs.filter((n) => n.absence.id === a.id);
+              const open = hours.filter((n) => !isCovered(n)).length;
               return (
                 <li key={a.id} className="paper-panel flex items-center gap-1 rounded-lg pr-2">
                   {/* un tocco sulla riga apre la stessa finestra di Assenze → Elenco, per modificarla */}
@@ -520,8 +537,15 @@ function OggiPage() {
                         <p className="text-[13px] text-muted-foreground">fino a {formatMedium(a.dateTo)}</p>
                       )}
                     </div>
-                    <Badge variant="warning" className="shrink-0 whitespace-nowrap">
-                      {t ? teacherShort(t, allTeachers(data)) : ""}
+                    <Badge
+                      variant={hours.length === 0 ? "outline" : open > 0 ? "danger" : "success"}
+                      className="shrink-0 whitespace-nowrap tabular-nums"
+                    >
+                      {hours.length === 0
+                        ? "nessuna ora"
+                        : open > 0
+                          ? `${open} ${open === 1 ? "scoperta" : "scoperte"} su ${hours.length}`
+                          : countOf(hours.length, "ora coperta", "ore coperte")}
                     </Badge>
                   </button>
                   <Button
@@ -545,11 +569,14 @@ function OggiPage() {
         <div className="paper-panel rounded-xl px-6 py-14 text-center">
           <p className="font-display text-2xl">Nessuna ora da coprire</p>
           <p className="mx-auto mt-2 max-w-md text-sm text-muted-foreground">
-            Registra l’assenza di un docente: le sue ore compariranno qui, con i colleghi disponibili in ordine di
-            priorità.
+            {absences.length === 0
+              ? "Registra l’assenza di un docente: le sue ore compariranno qui, con i colleghi disponibili in ordine di priorità."
+              : absences.length === 1
+                ? "Chi è assente in questo giorno non ha ore da coprire."
+                : `I ${absences.length} assenti in questo giorno non hanno ore da coprire.`}
           </p>
-          <Button className="mt-5" onClick={() => setAbsenceOpen(true)}>
-            Registra assenza
+          <Button className="mt-5" variant={absences.length === 0 ? "default" : "outline"} onClick={() => setAbsenceOpen(true)}>
+            {absences.length === 0 ? "Registra assenza" : "Registra un’altra assenza"}
           </Button>
         </div>
       )}
@@ -621,6 +648,11 @@ function OggiPage() {
                             <span className="text-muted-foreground">Sostituto da assegnare</span>
                           )}
                           {tipo ? <span className="text-muted-foreground"> · {tipo}</span> : null}
+                        </p>
+                      )}
+                      {n.lapsed && (
+                        <p className="mt-1 text-[13px] font-medium text-destructive">
+                          {lapsedName(n.lapsed.substituteId)} doveva coprirla, ma risulta assente
                         </p>
                       )}
                       {double && (

@@ -166,6 +166,8 @@ export function AssignSheet({
   const divisione = SUBSTITUTION_TYPES.find((t) => t.value === "divisione");
   // Chi copre già l'ora (dati salvati, non la scelta in corso)
   const coveringTeacher = coveredNow ? findAnyTeacher(data, current?.substituteId) : undefined;
+  // chi doveva coprirla e nel frattempo risulta assente
+  const lapsedTeacher = findAnyTeacher(data, active.lapsed?.substituteId);
   const coveringType = SUBSTITUTION_TYPES.find((t) => t.value === current?.type)?.label;
   /** cosa vuol dire il tipo di copertura scelto */
   const typeHint = SUBSTITUTION_TYPES.find((t) => t.value === type)?.hint;
@@ -276,6 +278,12 @@ export function AssignSheet({
                 Lascia scoperta
               </Button>
             </div>
+          )}
+          {active.lapsed && (
+            <p role="status" className="rounded-lg bg-danger-soft px-3 py-2.5 text-sm text-destructive">
+              <span className="font-medium">{lapsedTeacher ? teacherShort(lapsedTeacher, data.teachers) : "Il sostituto"}</span>{" "}
+              doveva coprire quest’ora, ma risulta assente: scegli un altro sostituto.
+            </p>
           )}
           <Input
             value={query}
